@@ -24,6 +24,10 @@ jobs:
         with:
           node-version: "22"
 
+      # 先运行纯数据解析/序列化回归测试；失败时禁止继续更新数据
+      - name: 数据解析回归测试
+        run: node --test test/pl5.test.mjs
+
       # 数据不健康或期数倒退时这一步会失败，pl5_5digit.csv 保持原样
       - id: build
         run: node scripts/build-pl5.mjs
