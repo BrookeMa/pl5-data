@@ -66,7 +66,7 @@ node scripts/verify-secondary.mjs pl5_5digit.csv /path/to/independent.csv
 
 ## 更新机制
 
-.github/workflows/refresh-pl5.yml 定时抓取并更新数据；.github/workflows/validate-pl5.yml 对 push 和 pull request 执行纯本地测试与全量审计。
+.github/workflows/refresh-pl5.yml 在北京时间 21:00 至次日 00:30 每半小时尝试更新，并在次日 09:00 增加一次兜底重试；.github/workflows/validate-pl5.yml 对 push 和 pull request 执行纯本地测试与全量审计。
 
 如发现历史数据修正，上游 append-only 保护会阻止自动覆盖。应先对照官方公告完成人工复核，再以单独、可追溯的修订提交处理，不能绕过保护。
 
