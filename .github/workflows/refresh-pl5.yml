@@ -1,33 +1,32 @@
 name: 更新排列5数据
-
 on:
   schedule:
-    # 北京时间 21:00 起每半小时一次，到次日 00:30
-    # 排列5 每天 20:30 开奖；GitHub 的定时任务经常延迟 5~20 分钟，所以多排几次兜住
     - cron: "*/30 13-16 * * *"
+    # 北京时间次日 09:00 兜底重试，防止开奖日晚间定时任务延迟或漏跑
+    - cron: "0 1 * * *"
   workflow_dispatch:
-
 permissions:
   contents: write
-
 concurrency:
   group: refresh-pl5
   cancel-in-progress: false
-
 jobs:
   refresh:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
-
-      # 数据不健康或期数倒退时这一步会失败，pl5_5digit.csv 保持原样
+      - name: 数据解析与完整性回归测试
+        run: node --test test/pl5.test.mjs
+      - name: 审计现有历史数据
+        run: node scripts/audit-pl5.mjs
       - id: build
+        name: 抓取、核验并安全更新
         run: node scripts/build-pl5.mjs
-
+      - name: 更新后再次审计
+        run: node scripts/audit-pl5.mjs
       - name: 提交更新
         if: steps.build.outputs.changed == 'true'
         run: |
@@ -36,8 +35,6 @@ jobs:
           git add pl5_5digit.csv
           git commit -m "data: 更新至 ${{ steps.build.outputs.latest_period }} (${{ steps.build.outputs.latest_date }})"
           git push
-
-      # 每次成功都重传一遍：--clobber 是幂等的，顺便能自愈掉资产丢失的情况
       - name: 更新 Release 资产
         env:
           GH_TOKEN: ${{ github.token }}
