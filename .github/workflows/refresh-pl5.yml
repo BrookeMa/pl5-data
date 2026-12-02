@@ -2,6 +2,8 @@ name: 更新排列5数据
 on:
   schedule:
     - cron: "*/30 13-16 * * *"
+    # 北京时间次日 09:00 兜底重试，防止开奖日晚间定时任务延迟或漏跑
+    - cron: "0 1 * * *"
   workflow_dispatch:
 permissions:
   contents: write
