@@ -1,70 +1,76 @@
 # 排列5 开奖数据
 
-每天自动更新的排列5（5 位数）历史开奖 CSV。数据源：`https://data.17500.cn/pl5_asc.txt`
+本仓库只维护历史开奖数据及其数据质量工程。上游原始数据地址：https://data.17500.cn/pl5_asc.txt
 
 ## 项目边界：仅数据与技术研究
 
-本项目只维护开奖数据基础设施、数据质量检查、统计方法、模型工程、验证程序和可复现性。
-
-**明确不包含任何预测功能：**
-- 不生成、筛选、推荐或发布排列五号码；
+**不包含任何预测功能：**
+- 不生成、筛选、推荐或发布任何号码；
 - 不提供选号选项、预测评分、热号/冷号组合或投注建议；
-- 不把统计描述、样本内拟合或模型测试通过解释为预测优势。
+- 不把历史统计、样本内拟合或数据校验通过解释为未来结果优势。
 
-后续技术工作只用于提升数据完整性、统计严谨性、计算一致性、独立复核和验证流程。任何新增代码、工作流或文档均不得重新引入预测/选号入口。
+后续代码只用于数据采集、数据完整性、可复现计算、独立复核和工程验证。任何新增代码、工作流或文档都不得重新引入预测/选号入口。
 
-## 下载链接
-
-**点开就下载**（浏览器里用这个，响应头带 `content-disposition: attachment`）：
-
-```
-https://github.com/BrookeMa/pl5-data/releases/latest/download/pl5_5digit.csv
-```
-
-**程序里取数**（`curl` / `fetch` / `pandas.read_csv`，带 `access-control-allow-origin: *`，前端跨域可直接读）：
-
-```
-https://raw.githubusercontent.com/BrookeMa/pl5-data/main/pl5_5digit.csv
-```
-
-两个都永远指向最新一份。raw 那条缓存 300 秒；Release 那条是每次数据更新后由 Actions 重传的，链接本身固定不变。raw 的 `content-type` 是 `text/plain`，浏览器里点会直接把内容铺在页面上。
-
-## 文件
+## 数据格式与文件
 
 | 文件 | 说明 |
 | --- | --- |
-| `pl5_5digit.csv` | **5 位号码**，每天自动更新 |
-| `pl5.csv` | 4 位号码的旧文件（只有前 4 位），不再更新 |
+| pl5_5digit.csv | 主历史数据，号码固定为 5 位字符串，保留前导零 |
+| pl5.csv | 旧版 4 位数据，不再更新 |
+| lib/pl5.mjs | 解析、完整性校验、序列化纯函数 |
+| scripts/build-pl5.mjs | 上游抓取及安全更新 |
+| scripts/audit-pl5.mjs | 全量历史数据审计与 SHA-256 |
+| scripts/verify-secondary.mjs | 与独立来源导出文件逐期交叉核验 |
+| test/pl5.test.mjs | 自动回归测试 |
 
-格式：表头 `period,date,winningNumber`，CRLF 换行，号码 5 位、含前导零。
+CSV 固定表头：period,date,winningNumber。期号、日期、开奖号码均按字符串处理，绝不将号码转换成数值，避免前导零丢失。
 
-```csv
-period,date,winningNumber
-2004001,2004-11-14,92882
-2026246,2026-09-13,28665
+## 自动化质量门槛
+
+每次数据更新必须先通过测试和全量历史审计：
+
+1. CSV 表头、列数和记录结构严格匹配；
+2. 日期符合真实公历规则（含闰年）；
+3. 期号严格递增、逐期连续，跨年从下一年度第 001 期开始；
+4. 期号年份与开奖日期年份一致；
+5. 开奖日期严格递增；
+6. 不允许重复期号或重复开奖日期；
+7. 开奖号码必须是 5 位数字字符串；
+8. 原始上游异常行比例不得超过 1%，有效历史记录不少于 7000 条；
+9. 已归档历史记录采用 append-only 保护：不允许静默修改、删除、重排任何旧期；
+10. 新 CSV 先写入临时文件，再原子替换，避免中途写入破坏历史文件。
+
+期号连续性规则已对当前仓库完整历史 CSV 做过离线核验；若官方规则未来变化，必须先人工确认规则并更新测试，不能简单放宽检查。
+
+## 本地验收
+
+```bash
+node --test test/pl5.test.mjs
+node scripts/audit-pl5.mjs
+node scripts/build-pl5.mjs --check
 ```
+
+数据更新工作流在抓取前审计现有 CSV，抓取后执行健康检查和 append-only 比对，写入后再次审计。任一环节失败都应停止更新。
+
+## 独立来源交叉核验
+
+主数据上游是 data.17500.cn。独立复核应使用体彩官方开奖公告或官方历史查询页面导出的记录；不要把未经核实的第三方聚合站当作权威源。
+
+将独立来源整理为同样三列的规范 CSV 后运行：
+
+```bash
+node scripts/verify-secondary.mjs pl5_5digit.csv /path/to/independent.csv
+```
+
+脚本按期号比对重叠记录的日期与号码；没有重叠记录或存在任一差异时返回失败。当前尚未接入稳定、可验证的官方机器接口，因此独立来源核验是显式工具，不伪称为已自动完成的 CI 检查。
 
 ## 更新机制
 
-`.github/workflows/refresh-pl5.yml` 在北京时间 21:00 起每半小时跑一次（到次日 00:30）。排列五每天 20:30 开奖，GitHub 的定时任务常有 5~20 分钟延迟，所以多排了几次兜底。数据没变就不提交，所以仓库历史里一天最多一条记录。
+.github/workflows/refresh-pl5.yml 定时抓取并更新数据；.github/workflows/validate-pl5.yml 对 push 和 pull request 执行纯本地测试与全量审计。
 
-`scripts/build-pl5.mjs` 在这些情况下会直接失败、**不覆盖**已有文件，任务转为报错让你收到通知：
+如发现历史数据修正，上游 append-only 保护会阻止自动覆盖。应先对照官方公告完成人工复核，再以单独、可追溯的修订提交处理，不能绕过保护。
 
-- 上游三次重试都抓不到
-- 有效行数少于 7000（半截文件、错误页）
-- 出现重复期号或期号倒序
-- 解析失败的行超过 1%
-- 抓到的期数比现有文件还少
+## 官方参考
 
-本地手动跑：
-
-```bash
-node scripts/build-pl5.mjs          # 抓取并更新
-node scripts/build-pl5.mjs --check  # 只校验，不写文件
-```
-
-## worker/
-
-一个 Cloudflare Worker，请求时现抓上游现转换，输出同样格式的 CSV/JSON —— 不经过仓库，所以没有 GitHub 定时任务那几分钟的延迟。带边缘缓存和 R2 兜底存档，部署说明见 [worker/README.md](worker/README.md)。用不上的话整个目录删掉不影响上面的自动更新。
-
-解析和序列化逻辑在 `lib/pl5.mjs`，构建脚本和 Worker 共用这一份。
+- 中国体彩网排列5历史开奖查询：https://m.lottery.gov.cn/zst/plw/
+- 中国体育彩票官方游戏规则：https://m.lottery.gov.cn/ksjz/plw/guize/
